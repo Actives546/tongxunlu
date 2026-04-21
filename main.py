@@ -1,5 +1,6 @@
 import sys
 import os
+import re
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem,
@@ -13,6 +14,119 @@ from PyQt6.QtGui import QIcon, QAction, QFont, QColor, QPalette
 
 from database import DatabaseManager
 from import_export import ImportExportManager
+
+
+class InputValidator:
+    @staticmethod
+    def validate_mobile(mobile):
+        if not mobile:
+            return True, ""
+        pattern = r'^1[3-9]\d{9}$'
+        if re.match(pattern, mobile):
+            return True, ""
+        return False, "手机号码格式不正确，请输入11位有效手机号（以1开头）"
+
+    @staticmethod
+    def validate_phone(phone):
+        if not phone:
+            return True, ""
+        pattern = r'^0\d{2,3}-?\d{7,8}$'
+        if re.match(pattern, phone):
+            return True, ""
+        return False, "固定电话格式不正确，格式应为：区号-号码（如：010-12345678）"
+
+    @staticmethod
+    def validate_email(email):
+        if not email:
+            return True, ""
+        pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+        if re.match(pattern, email):
+            return True, ""
+        return False, "邮箱格式不正确，请输入有效的邮箱地址"
+
+    @staticmethod
+    def validate_name(name):
+        if not name or not name.strip():
+            return False, "姓名不能为空"
+        if len(name.strip()) > 50:
+            return False, "姓名长度不能超过50个字符"
+        return True, ""
+
+
+class ValidatedLineEdit(QLineEdit):
+    VALIDATOR_NAME = 'name'
+    VALIDATOR_MOBILE = 'mobile'
+    VALIDATOR_PHONE = 'phone'
+    VALIDATOR_EMAIL = 'email'
+    VALIDATOR_NONE = 'none'
+
+    def __init__(self, validator_type=VALIDATOR_NONE, parent=None):
+        super().__init__(parent)
+        self.validator_type = validator_type
+        self._is_valid = True
+        self._error_message = ""
+        self._normal_style = ""
+        self._error_style = """
+            QLineEdit {
+                border: 2px solid #e74c3c;
+                background-color: #fdf2f2;
+            }
+        """
+
+    def set_validator_type(self, validator_type):
+        self.validator_type = validator_type
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._validate()
+
+    def _validate(self):
+        text = self.text().strip()
+
+        if not text:
+            if self.validator_type == self.VALIDATOR_NAME:
+                self._set_invalid("姓名不能为空")
+            else:
+                self._set_valid()
+            return
+
+        valid = True
+        message = ""
+
+        if self.validator_type == self.VALIDATOR_NAME:
+            valid, message = InputValidator.validate_name(text)
+        elif self.validator_type == self.VALIDATOR_MOBILE:
+            valid, message = InputValidator.validate_mobile(text)
+        elif self.validator_type == self.VALIDATOR_PHONE:
+            valid, message = InputValidator.validate_phone(text)
+        elif self.validator_type == self.VALIDATOR_EMAIL:
+            valid, message = InputValidator.validate_email(text)
+
+        if valid:
+            self._set_valid()
+        else:
+            self._set_invalid(message)
+
+    def _set_valid(self):
+        self._is_valid = True
+        self._error_message = ""
+        self.setStyleSheet(self._normal_style)
+        self.setToolTip("")
+
+    def _set_invalid(self, message):
+        self._is_valid = False
+        self._error_message = message
+        self.setStyleSheet(self._error_style)
+        self.setToolTip(f"⚠️ {message}")
+
+    def is_valid(self):
+        if self.validator_type == self.VALIDATOR_NONE:
+            return True
+        self._validate()
+        return self._is_valid
+
+    def get_error_message(self):
+        return self._error_message
 
 
 class ContactDialog(QDialog):
@@ -81,24 +195,24 @@ class ContactDialog(QDialog):
         basic_group = QGroupBox("基本信息")
         basic_layout = QFormLayout(basic_group)
 
-        self.name_edit = QLineEdit()
+        self.name_edit = ValidatedLineEdit(ValidatedLineEdit.VALIDATOR_NAME)
         self.name_edit.setPlaceholderText("请输入姓名（必填）")
         basic_layout.addRow("姓名 *:", self.name_edit)
 
         phone_layout = QHBoxLayout()
-        self.phone_edit = QLineEdit()
-        self.phone_edit.setPlaceholderText("固定电话")
-        self.mobile_edit = QLineEdit()
-        self.mobile_edit.setPlaceholderText("手机号码")
+        self.phone_edit = ValidatedLineEdit(ValidatedLineEdit.VALIDATOR_PHONE)
+        self.phone_edit.setPlaceholderText("固定电话（如：010-12345678）")
+        self.mobile_edit = ValidatedLineEdit(ValidatedLineEdit.VALIDATOR_MOBILE)
+        self.mobile_edit.setPlaceholderText("手机号码（11位）")
         phone_layout.addWidget(self.phone_edit)
         phone_layout.addWidget(self.mobile_edit)
         basic_layout.addRow("电话/手机:", phone_layout)
 
-        self.email_edit = QLineEdit()
+        self.email_edit = ValidatedLineEdit(ValidatedLineEdit.VALIDATOR_EMAIL)
         self.email_edit.setPlaceholderText("example@email.com")
         basic_layout.addRow("邮箱:", self.email_edit)
 
-        self.address_edit = QLineEdit()
+        self.address_edit = ValidatedLineEdit(ValidatedLineEdit.VALIDATOR_NONE)
         self.address_edit.setPlaceholderText("详细地址")
         basic_layout.addRow("地址:", self.address_edit)
 
@@ -107,11 +221,11 @@ class ContactDialog(QDialog):
         work_group = QGroupBox("工作信息")
         work_layout = QFormLayout(work_group)
 
-        self.company_edit = QLineEdit()
+        self.company_edit = ValidatedLineEdit(ValidatedLineEdit.VALIDATOR_NONE)
         self.company_edit.setPlaceholderText("公司名称")
         work_layout.addRow("公司:", self.company_edit)
 
-        self.position_edit = QLineEdit()
+        self.position_edit = ValidatedLineEdit(ValidatedLineEdit.VALIDATOR_NONE)
         self.position_edit.setPlaceholderText("职位")
         work_layout.addRow("职位:", self.position_edit)
 
@@ -182,16 +296,36 @@ class ContactDialog(QDialog):
                         checkbox.setChecked(True)
 
     def _save_contact(self):
-        name = self.name_edit.text().strip()
-        if not name:
-            QMessageBox.warning(self, "警告", "请输入联系人姓名！")
+        if not self.name_edit.is_valid():
+            QMessageBox.warning(self, "输入校验失败", self.name_edit.get_error_message() or "姓名不能为空")
+            self.name_edit.setFocus()
             return
+
+        if not self.mobile_edit.is_valid():
+            QMessageBox.warning(self, "输入校验失败", self.mobile_edit.get_error_message())
+            self.mobile_edit.setFocus()
+            return
+
+        if not self.phone_edit.is_valid():
+            QMessageBox.warning(self, "输入校验失败", self.phone_edit.get_error_message())
+            self.phone_edit.setFocus()
+            return
+
+        if not self.email_edit.is_valid():
+            QMessageBox.warning(self, "输入校验失败", self.email_edit.get_error_message())
+            self.email_edit.setFocus()
+            return
+
+        name = self.name_edit.text().strip()
+        mobile = self.mobile_edit.text().strip()
+        phone = self.phone_edit.text().strip()
+        email = self.email_edit.text().strip()
 
         contact_data = {
             'name': name,
-            'phone': self.phone_edit.text().strip(),
-            'mobile': self.mobile_edit.text().strip(),
-            'email': self.email_edit.text().strip(),
+            'phone': phone,
+            'mobile': mobile,
+            'email': email,
             'address': self.address_edit.text().strip(),
             'company': self.company_edit.text().strip(),
             'position': self.position_edit.text().strip(),
@@ -467,18 +601,26 @@ class ContactManagerApp(QMainWindow):
             }
             QTableWidget {
                 background-color: white;
-                border: 1px solid #bdc3c7;
-                gridline-color: #ecf0f1;
+                border: 2px solid #34495e;
+                gridline-color: #95a5a6;
                 selection-background-color: #3498db;
             }
             QTableWidget::item {
-                padding: 5px;
+                padding: 8px;
+                border-bottom: 1px solid #dcdcdc;
+                border-right: 1px solid #dcdcdc;
             }
-            QHeaderView::section {
+            QTableWidget::item:selected {
                 background-color: #3498db;
                 color: white;
-                padding: 8px;
-                border: none;
+            }
+            QHeaderView::section {
+                background-color: #000000;
+                color: white;
+                padding: 10px;
+                border: 1px solid #34495e;
+                border-right: 1px solid #555555;
+                border-bottom: 2px solid #34495e;
                 font-weight: bold;
             }
             QListWidget {
@@ -796,18 +938,20 @@ class ContactManagerApp(QMainWindow):
         self.contact_table.setRowCount(len(contacts))
 
         for row, contact in enumerate(contacts):
-            self.contact_table.setItem(row, 0, QTableWidgetItem(contact.get('name', '')))
-            self.contact_table.setItem(row, 1, QTableWidgetItem(contact.get('mobile', '')))
-            self.contact_table.setItem(row, 2, QTableWidgetItem(contact.get('phone', '')))
-            self.contact_table.setItem(row, 3, QTableWidgetItem(contact.get('email', '')))
-            self.contact_table.setItem(row, 4, QTableWidgetItem(contact.get('company', '')))
-            self.contact_table.setItem(row, 5, QTableWidgetItem(contact.get('groups', '')))
-            self.contact_table.setItem(row, 6, QTableWidgetItem(contact.get('note', '')[:20] + '...' if len(contact.get('note', '')) > 20 else contact.get('note', '')))
+            items = [
+                QTableWidgetItem(contact.get('name', '')),
+                QTableWidgetItem(contact.get('mobile', '')),
+                QTableWidgetItem(contact.get('phone', '')),
+                QTableWidgetItem(contact.get('email', '')),
+                QTableWidgetItem(contact.get('company', '')),
+                QTableWidgetItem(contact.get('groups', '')),
+                QTableWidgetItem(contact.get('note', '')[:20] + '...' if len(contact.get('note', '')) > 20 else contact.get('note', ''))
+            ]
 
-            for col in range(self.contact_table.columnCount()):
-                item = self.contact_table.item(row, col)
-                if item:
-                    item.setData(Qt.ItemDataRole.UserRole, contact['id'])
+            for col, item in enumerate(items):
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                item.setData(Qt.ItemDataRole.UserRole, contact['id'])
+                self.contact_table.setItem(row, col, item)
 
         self._update_status_bar()
         self._clear_contact_detail()
@@ -836,26 +980,65 @@ class ContactManagerApp(QMainWindow):
     def _show_contact_detail(self, contact_id):
         contact = self.db.get_contact_by_id(contact_id)
         if contact:
-            detail = f"<b>姓名:</b> {contact.get('name', '')}<br>"
+            detail = """
+            <style>
+                body { 
+                    font-family: "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
+                    font-size: 14px;
+                    line-height: 2.2;
+                    margin: 10px;
+                    color: #333333;
+                }
+                .detail-item { 
+                    margin-bottom: 12px;
+                    padding: 5px 0;
+                    border-bottom: 1px dashed #e0e0e0;
+                }
+                .detail-label { 
+                    font-weight: bold;
+                    color: #2c3e50;
+                    display: inline-block;
+                    min-width: 60px;
+                }
+                .detail-note {
+                    margin-top: 15px;
+                    padding-top: 10px;
+                    border-top: 2px solid #3498db;
+                }
+            </style>
+            <body>
+            """
+
+            detail += f'<div class="detail-item"><span class="detail-label">姓名:</span> {contact.get("name", "")}</div>'
+
             if contact.get('mobile'):
-                detail += f"<b>手机:</b> {contact.get('mobile', '')}<br>"
+                detail += f'<div class="detail-item"><span class="detail-label">手机:</span> {contact.get("mobile", "")}</div>'
+
             if contact.get('phone'):
-                detail += f"<b>电话:</b> {contact.get('phone', '')}<br>"
+                detail += f'<div class="detail-item"><span class="detail-label">电话:</span> {contact.get("phone", "")}</div>'
+
             if contact.get('email'):
-                detail += f"<b>邮箱:</b> {contact.get('email', '')}<br>"
+                detail += f'<div class="detail-item"><span class="detail-label">邮箱:</span> {contact.get("email", "")}</div>'
+
             if contact.get('address'):
-                detail += f"<b>地址:</b> {contact.get('address', '')}<br>"
+                detail += f'<div class="detail-item"><span class="detail-label">地址:</span> {contact.get("address", "")}</div>'
+
             if contact.get('company'):
-                detail += f"<b>公司:</b> {contact.get('company', '')}"
+                company_text = contact.get('company', '')
                 if contact.get('position'):
-                    detail += f" ({contact.get('position', '')})"
-                detail += "<br>"
+                    company_text += f" ({contact.get('position', '')})"
+                detail += f'<div class="detail-item"><span class="detail-label">公司:</span> {company_text}</div>'
+
             if contact.get('birthday'):
-                detail += f"<b>生日:</b> {contact.get('birthday', '')}<br>"
+                detail += f'<div class="detail-item"><span class="detail-label">生日:</span> {contact.get("birthday", "")}</div>'
+
             if contact.get('groups'):
-                detail += f"<b>分组:</b> {contact.get('groups', '')}<br>"
+                detail += f'<div class="detail-item"><span class="detail-label">分组:</span> {contact.get("groups", "")}</div>'
+
             if contact.get('note'):
-                detail += f"<br><b>备注:</b><br>{contact.get('note', '')}"
+                detail += f'<div class="detail-note"><span class="detail-label">备注:</span><br>{contact.get("note", "")}</div>'
+
+            detail += "</body>"
 
             self.detail_text.setHtml(detail)
 
